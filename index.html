@@ -77,6 +77,15 @@ input#codeIn{letter-spacing:8px; text-transform:uppercase; font-weight:900; font
 footer{color:var(--ink-soft); font-size:12px; margin-top:22px; opacity:.85;}
 a{color:var(--ink-soft);}
 .timer{font-weight:900; font-size:22px; color:var(--gold);}
+#gxTimer{display:inline-block; font-family:var(--font); font-weight:900; font-size:19px; color:var(--gold); background:rgba(0,0,0,.26); border:2px solid rgba(244,196,48,.55); border-radius:999px; padding:5px 15px; margin:0 auto 7px; letter-spacing:.4px; transition:color .2s,border-color .2s,background .2s;}
+#gxTimer.mid{color:#ffcf6b; border-color:rgba(255,176,74,.85);}
+#gxTimer.low{color:#fff; background:var(--no,#e5484d); border-color:#fff; animation:gxPulse .7s infinite;}
+@keyframes gxPulse{0%,100%{transform:scale(1);}50%{transform:scale(1.07);}}
+body.tv #gxTimer{font-size:28px; padding:7px 22px; margin-bottom:10px;}
+.livetimer{display:inline-block; font-family:var(--font); font-weight:900; font-size:19px; color:var(--gold); background:rgba(0,0,0,.26); border:2px solid rgba(244,196,48,.55); border-radius:999px; padding:5px 15px; margin:2px auto 7px; letter-spacing:.4px; transition:color .2s,border-color .2s,background .2s;}
+.livetimer.mid{color:#ffcf6b; border-color:rgba(255,176,74,.85);}
+.livetimer.low{color:#fff; background:var(--no,#e5484d); border-color:#fff; animation:gxPulse .7s infinite;}
+body.tv .livetimer{font-size:28px; padding:7px 22px; margin-bottom:8px;}
 .hearbtn{margin-top:10px; font-family:var(--font); font-weight:800; font-size:15px; border:0; cursor:pointer; color:#2a2208; background:rgba(244,196,48,.92); border-radius:999px; padding:9px 18px; box-shadow:0 4px 0 #b9860b;}
 .hearbtn:active{transform:translateY(2px); box-shadow:0 2px 0 #b9860b;}
 /* --- who's-answered strip (names for small rooms, count+bar for big) --- */
@@ -310,6 +319,7 @@ body.tv #gxPlay.answered #gxHearWrap{display:none;}   /* on TV, free the row aft
   <!-- HOST PLAY -->
   <section id="hostPlay" class="screen">
     <div class="topbar"><span class="pill" id="hRoom">Room</span><span class="catpill" id="hCat" style="display:none"></span><button class="hearbtn voicetog" style="margin-top:0" onclick="toggleVoice()">🔊 Voice on</button><span class="pill" id="hProg">Q 1/10</span></div>
+    <div id="hTimer" class="livetimer" style="display:none">⏳ 2:00</div>
     <div class="qcard"><div class="qtext" id="hQ">…</div><div class="qref" id="hRef"></div><button class="hearbtn" onclick="hearQ('h')">🔊 Hear it</button></div>
     <div id="hOpts" class="opts"></div>
     <div class="mine" id="hMine"></div>
@@ -323,6 +333,7 @@ body.tv #gxPlay.answered #gxHearWrap{display:none;}   /* on TV, free the row aft
   <!-- GUEST PLAY -->
   <section id="guestPlay" class="screen">
     <div class="topbar"><span class="pill" id="gName">You</span><span class="catpill" id="gCat" style="display:none"></span><span class="pill" id="gProg">Q 1/10</span><span class="pill" id="gScore">0 pts</span></div>
+    <div id="gTimer" class="livetimer" style="display:none">⏳ 2:00</div>
     <div class="qcard"><div class="qtext" id="gQ">…</div><div class="qref" id="gRef"></div><button class="hearbtn" onclick="hearQ('g')">🔊 Hear it</button></div>
     <div id="gOpts" class="opts"></div>
     <div class="mine" id="gMine"></div>
@@ -400,6 +411,7 @@ body.tv #gxPlay.answered #gxHearWrap{display:none;}   /* on TV, free the row aft
     <div class="topbar"><button class="btn ghost sm" onclick="gxQuit()">⬅️ Quit</button><span class="pill" id="gxTurn">Player 1</span><span class="pill" id="gxProg">1/10</span><span class="pill" id="gxScore">0 pts</span></div>
     <div class="gxsb" id="gxBoard"></div>
     <div id="gxWho" style="font-weight:800;font-size:1.05em;margin:2px 0 6px"></div>
+    <div id="gxTimer" style="display:none">⏳ 2:00</div>
     <div id="gxHearWrap" style="margin:0 0 6px"><button class="hearbtn" id="gxHearBtn" onclick="gxHear()">🔊 Hear it</button></div>
     <div id="gxArea"></div>
     <div class="gxfeed" id="gxFeed"></div>
@@ -872,8 +884,47 @@ function hostStart(){
   enterChoosing({ chooser:{id:chId, name:chName}, players:HOST.players }, true);
 }
 function startQuestions(){ HOST.qi=-1; HOST.used={}; nextQuestion(); }
+/* ===== Live per-question countdown (host-driven, synced to every phone) ===== */
+var LIVE_TIMER_SECS=120;                 // Live: 2:00 per question (matches Family) — change this one number
+var SRV_OFFSET=0;                        // Firebase server-clock offset, so all devices count to the SAME deadline
+function serverNow(){ return Date.now()+SRV_OFFSET; }
+var LIVE_T={ host:null, guest:null };
+function paintLiveTimer(el, secsLeft){
+  if(!el) return;
+  var s=Math.max(0, Math.ceil(secsLeft)), mm=Math.floor(s/60), ss=s%60;
+  el.textContent='⏳ '+mm+':'+(ss<10?'0':'')+ss;
+  el.classList.toggle('low', s<=15);
+  el.classList.toggle('mid', s>15 && s<=30);
+}
+function stopHostTimer(){ if(LIVE_T.host){ clearInterval(LIVE_T.host); LIVE_T.host=null; } var e=document.getElementById('hTimer'); if(e) e.style.display='none'; }
+function stopGuestTimer(){ if(LIVE_T.guest){ clearInterval(LIVE_T.guest); LIVE_T.guest=null; } var e=document.getElementById('gTimer'); if(e) e.style.display='none'; }
+function startHostTimer(deadline){
+  stopHostTimer();
+  var el=document.getElementById('hTimer'); if(!el) return;
+  el.style.display='inline-block';
+  var tick=function(){
+    var hp=document.getElementById('hostPlay');
+    if(HOST.phase!=='question' || !hp || !hp.classList.contains('active')){ stopHostTimer(); return; }
+    var left=(deadline-Date.now())/1000; paintLiveTimer(el,left);
+    if(left<=0){ stopHostTimer(); if(HOST.phase==='question') hostReveal(); }   // time's up -> host reveals for everyone
+  };
+  tick(); LIVE_T.host=setInterval(tick,250);
+}
+function startGuestTimer(deadline){
+  stopGuestTimer();
+  var el=document.getElementById('gTimer'); if(!el) return;
+  el.style.display='inline-block';
+  var tick=function(){
+    var gp=document.getElementById('guestPlay');
+    if(!gp || !gp.classList.contains('active')){ stopGuestTimer(); return; }
+    var left=(deadline-serverNow())/1000; paintLiveTimer(el,left);
+    if(left<=0){ stopGuestTimer(); $$('#gOpts .opt').forEach(function(b){ b.disabled=true; }); var w=document.getElementById('gWait'); if(w) w.textContent="Time's up — here comes the answer…"; }
+  };
+  tick(); LIVE_T.guest=setInterval(tick,250);
+}
 function nextQuestion(){
   lockHostAction(false);   // defensive: never carry a stuck disabled Next into a new question
+  stopHostTimer();
   if(HOST._chooseTimer){ clearTimeout(HOST._chooseTimer); HOST._chooseTimer=null; }
   HOST.qi++;
   if(HOST.qi>=TOTAL_Q){ hostEndGame(); return; }
@@ -886,7 +937,7 @@ function nextQuestion(){
   HOST.answerIndex=opts.indexOf(q.a); HOST.answerText=q.a; HOST.answerExplain=q.explain||''; HOST.phase='question';
   var hp0=$('#hostPlay'); if(hp0) hp0.classList.remove('revealing');   // show the question again for the new round
   HOST.curOpts=opts; HOST.answeredQi=-1; HOST.chosen=null; HOST._shownAt=Date.now();
-  var payload={ q:q.q, options:opts, ref:q.ref||"", idx:HOST.qi, cat:(HOST.categoryName||""), at:firebase.database.ServerValue.TIMESTAMP };
+  var payload={ q:q.q, options:opts, ref:q.ref||"", idx:HOST.qi, cat:(HOST.categoryName||""), at:firebase.database.ServerValue.TIMESTAMP, dur:LIVE_TIMER_SECS };
   db.ref('rooms/'+ROOM).update({ state:"question", qIndex:HOST.qi, current:payload, reveal:null });
   // host view — the host plays too, so the options are real buttons
   $('#hRoom').textContent="Room "+ROOM; $('#hProg').textContent="Q "+(HOST.qi+1)+"/"+TOTAL_Q;
@@ -898,6 +949,7 @@ function nextQuestion(){
   $('#hReveal').style.display="none"; var hex0=$('#hExplain'); if(hex0){hex0.style.display="none";hex0.textContent="";} $('#hAction').textContent="Reveal answer ▶️";
   renderAnswered($('#hStatus'), HOST.players, {});
   show('hostPlay');
+  startHostTimer(HOST._shownAt + LIVE_TIMER_SECS*1000);
 }
 function hostAnswer(i){
   var qi=HOST.qi; if(HOST.phase!=='question' || HOST.answeredQi===qi) return;
@@ -910,6 +962,7 @@ function hostAnswer(i){
 }
 function hostAction(){ if(HOST.phase==='question'){ hostReveal(); } else { var b=$('#hAction'); if(b&&b.disabled)return; if(Date.now()-(HOST._revealAt||0)<600) return; shutUp(); nextQuestion(); } }
 function hostReveal(){
+  stopHostTimer();
   HOST.phase='reveal'; HOST._revealAt=Date.now();
   var hpR=$('#hostPlay'); if(hpR) hpR.classList.add('revealing');   // compact the board so answer + scores + Next fit one screen
   var ans=(HOST.allAnswers&&HOST.allAnswers[HOST.qi])||{};
@@ -950,7 +1003,7 @@ function hostReveal(){
     speakSequence(sayParts, 0.82, 650, ok);           // start inside the tap: iOS Safari drops speech begun outside a user gesture
   }
 }
-function hostEndGame(){ db.ref('rooms/'+ROOM).update({ state:"ended" }); db.ref('rooms/'+ROOM).once('value').then(function(s){ var r=s.val(); if(r) showResults(r); }); }
+function hostEndGame(){ stopHostTimer(); db.ref('rooms/'+ROOM).update({ state:"ended" }); db.ref('rooms/'+ROOM).once('value').then(function(s){ var r=s.val(); if(r) showResults(r); }); }
 function hostEndRoom(){ if(ROOM){ db.ref('rooms/'+ROOM).remove(); } location.reload(); }
 function renderLiveLeaderboards(){
   var arr=Object.keys(HOST.players||{}).map(function(id){return HOST.players[id];});
@@ -1081,6 +1134,7 @@ function guestQuestion(r){
   if(answered){ $('#gMine').className='mine in'; $('#gMine').textContent='✓ You’re in — waiting for others…'; }
   ME._shownAt=Date.now();
   $('#gOpts').innerHTML=(r.current.options||[]).map(function(o,i){return '<button class="opt '+OPTCLS[i]+'" '+(answered?'disabled':'')+' onclick="guestAnswer('+i+')"><span class="lab">'+OPTLAB[i]+'</span> '+esc(o)+'</button>';}).join('');
+  startGuestTimer(((r.current&&r.current.at)||serverNow()) + (((r.current&&r.current.dur)||LIVE_TIMER_SECS))*1000);
 }
 function guestAnswer(i){
   var qi=ME.curQi; if(qi==null || ME.answeredQi===qi) return;
@@ -1093,6 +1147,7 @@ function guestAnswer(i){
   $('#gWait').textContent="Waiting for the others…";
 }
 function guestReveal(r){
+  stopGuestTimer();
   if(!r.reveal) return;
   var gm=$('#gMine'); if(gm){ gm.className='mine'; gm.textContent=''; }   // #gFeed shows the result now
   var gs=$('#gStatus'); if(gs) gs.innerHTML='';
@@ -1112,7 +1167,7 @@ function guestReveal(r){
   var gex=$('#gExplain'); if(gex){ if(r.reveal.explain){ gex.textContent='📖 '+r.reveal.explain; gex.style.display=""; } else { gex.style.display="none"; } }
   $('#gScore').textContent=(me.score||0)+" right";
 }
-function guestEnd(r){ try{ if(ME.code) db.ref('rooms/'+ME.code).off('value'); }catch(e){} showResults(r); }   // stop listening so 'New game'/close doesn't bounce us off the final board
+function guestEnd(r){ stopGuestTimer(); try{ if(ME.code) db.ref('rooms/'+ME.code).off('value'); }catch(e){} showResults(r); }   // stop listening so 'New game'/close doesn't bounce us off the final board
 
 /* ---------- results ---------- */
 var RESULTS_SHOWN=false;
@@ -1141,6 +1196,7 @@ function hostWatchEnd(){ db.ref('rooms/'+ROOM).on('value', function(snap){ var r
   loadVoicePref(); updateVoiceBtns(); applyTV(); addEventListener('resize', applyTV);
   if(initFB()){
     hostWatchEndWhenReady();
+    try{ db.ref('.info/serverTimeOffset').on('value', function(s){ SRV_OFFSET=s.val()||0; }); }catch(e){}
     var m=location.search.match(/[?&]r=([A-Za-z]{1,6})/);   // scan-to-join: ?r=CODE prefills the join screen
     if(m){ show('join'); var c0=$('#codeIn'); if(c0) c0.value=m[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,4); var n0=$('#nameIn'); if(n0) setTimeout(function(){try{n0.focus();}catch(e){}},90); }
     else { show('home'); }
@@ -1402,8 +1458,55 @@ function hostWatchEndWhenReady(){ /* host end-watch is attached in goHost via st
 
   /* ---------- play loop ---------- */
   function renderBoard(){ var sb=$('#gxBoard'); if(GX.players.length<2){ sb.innerHTML=''; return; } sb.innerHTML=''; GX.players.forEach(function(p,i){ var el=document.createElement('span'); el.style.background=p.color; el.textContent=p.name+' '+(p.score||0); if(i===(GX.idx%GX.players.length))el.className='me'; sb.appendChild(el); }); }
+  /* ---------- per-turn countdown timer (Family mode only) ---------- */
+  var GX_TIMER_SECS=120;                       // 2:00 per turn — change this one number to adjust
+  function gxTimerEl(){ return document.getElementById('gxTimer'); }
+  function gxClearTimer(){ if(GX.timerId){ clearInterval(GX.timerId); GX.timerId=null; } }
+  function gxPaintTimer(){
+    var el=gxTimerEl(); if(!el) return;
+    var s=Math.max(0,GX.timerLeft|0), mm=Math.floor(s/60), ss=s%60;
+    el.textContent='⏳ '+mm+':'+(ss<10?'0':'')+ss;
+    el.classList.toggle('low', s<=15);
+    el.classList.toggle('mid', s>15 && s<=30);
+  }
+  function gxStartTimer(){
+    gxClearTimer();
+    var el=gxTimerEl();
+    if(GX.solo){ if(el) el.style.display='none'; return; }        // the countdown is for Family turns only
+    if(el) el.style.display='inline-block';
+    GX.timerLeft=GX_TIMER_SECS; gxPaintTimer();
+    GX.timerId=setInterval(function(){
+      var pl=document.getElementById('gxPlay');
+      if(GX.answered || !pl || !pl.classList.contains('active')){ gxClearTimer(); return; }   // stop if answered or we left the play screen (Back/Escape/remote)
+      GX.timerLeft--; gxPaintTimer();
+      if(GX.timerLeft<=0){ gxClearTimer(); gxTimeUp(); }
+    },1000);
+  }
+  function gxTimeUp(){
+    if(GX.answered) return; GX.answered=true;
+    var q=GX.q; if(!q) return;
+    try{ if(typeof shutUp==='function') shutUp(); }catch(e){}
+    if(q.kind==='quiz'){
+      $$('#gxOpts .opt').forEach(function(b,j){ b.disabled=true; if(q.options[j]===q.a)b.classList.add('right'); else b.classList.add('dim'); });
+      gxSettle(false, q.a, ["Time's up.",q.q,'The answer is '+q.a+'.'].concat(q.explain?[q.explain]:[]), q.explain?('📖 '+q.explain):'');
+    } else if(q.kind==='verse'){
+      $$('#gxOpts .opt').forEach(function(b,j){ b.disabled=true; if(q.options[j]===q.a)b.classList.add('right'); else b.classList.add('dim'); });
+      gxSettle(false, q.a, ["Time's up.",'“'+q.prompt+' '+q.a+'.”','That is '+q.ref+'.'], '📖 “'+q.prompt+' '+q.a+'” — '+q.ref);
+    } else if(q.kind==='drill'){
+      $$('#gxBd .bk').forEach(function(b){ b.disabled=true; if(b.textContent===q.target)b.classList.add('ok'); else b.classList.add('dim'); });
+      var sn=q.tbook&&q.tbook.section?sectionById(q.tbook.section).name:'';
+      gxSettle(false, q.target, ["Time's up.",q.ref+' is found in the book of '+q.target+'.'], '📖 '+q.ref+' — in '+q.target+(sn?' ('+sn+')':''));
+    } else if(q.kind==='order'){
+      var cb=document.getElementById('gxCheck'); if(cb) cb.style.display='none';
+      var correct=GX.ord?GX.ord.correct.join(' → '):'';
+      gxSettle(false, correct, ["Time's up.",'The right order is '+(GX.ord?GX.ord.correct.join(', '):'')+'.'], correct?('✅ '+correct):'');
+    } else {
+      gxSettle(false, '', ["Time's up."], '');
+    }
+  }
   function gxNextQ(){
     try{ if(typeof shutUp==='function')shutUp(); }catch(e){}
+    gxClearTimer();
     if(GX.idx>=GX.total) return gxResults();
     var p=curPlayer(); GX.answered=false; GX.q=buildQ(p);
     $('#gxPlay').classList.remove('answered');
@@ -1421,6 +1524,7 @@ function hostWatchEndWhenReady(){ /* host end-watch is attached in goHost via st
     else if(q.kind==='drill') renderDrill(q);
     else if(q.kind==='order') renderOrder(q);
     gxFocusFirst('#gxArea .opt, #gxArea .bk, #gxArea .chip');
+    gxStartTimer();
   }
   function renderQuiz(q){
     var h='<div class="qcard"><span class="qtag">'+q.tag+'</span><div class="qtext">'+esc(q.q)+'</div>'+(q.ref?'<div class="qref">📖 '+esc(q.ref)+'</div>':'')+'</div>';
@@ -1471,6 +1575,7 @@ function hostWatchEndWhenReady(){ /* host end-watch is attached in goHost via st
     return false;
   }
   function gxSettle(ok, answerText, sayParts, explainText){
+    gxClearTimer(); var _te=document.getElementById('gxTimer'); if(_te) _te.style.display='none';
     var p=curPlayer(); if(ok)p.score=(p.score||0)+1;
     $('#gxScore').textContent=(p.score||0)+' pts';
     var f=$('#gxFeed');
@@ -1500,7 +1605,7 @@ function hostWatchEndWhenReady(){ /* host end-watch is attached in goHost via st
     else { var parts=gxQuestionParts(q); if(parts.length && typeof speakSequence==='function') speakSequence(parts, 0.85, 600); }
   };
   window.gxNext=function(){ if(!GX.answered)return; GX.idx++; gxNextQ(); };
-  window.gxQuit=function(){ try{ if(typeof shutUp==='function')shutUp(); }catch(e){} show('home'); };
+  window.gxQuit=function(){ try{ if(typeof shutUp==='function')shutUp(); }catch(e){} gxClearTimer(); show('home'); };
   window.gxReplay=function(){ if(GX.mode) gxStartMode(GX.mode); else show('gxModes'); };
   function gxResults(){
     try{ if(typeof shutUp==='function')shutUp(); }catch(e){}
