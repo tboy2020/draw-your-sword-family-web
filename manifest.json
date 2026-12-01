@@ -1,0 +1,16 @@
+{
+  "name": "Draw Your Sword Family",
+  "short_name": "Sword Family",
+  "description": "A Bible quiz game for the whole family — play Solo, gather the Family on the big screen, or go Live with friends anywhere. KJV, child-safe.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1b1446",
+  "theme_color": "#1b1446",
+  "categories": ["education", "games"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
