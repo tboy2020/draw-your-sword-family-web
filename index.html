@@ -1144,7 +1144,7 @@ function hostWatchEnd(){ db.ref('rooms/'+ROOM).on('value', function(snap){ var r
     var m=location.search.match(/[?&]r=([A-Za-z]{1,6})/);   // scan-to-join: ?r=CODE prefills the join screen
     if(m){ show('join'); var c0=$('#codeIn'); if(c0) c0.value=m[1].toUpperCase().replace(/[^A-Z]/g,'').slice(0,4); var n0=$('#nameIn'); if(n0) setTimeout(function(){try{n0.focus();}catch(e){}},90); }
     else { show('home'); }
-  } else { show('setup'); }
+  } else { show('home'); }  /* web build: no Live config -> still open the home (Solo + Family) */
   // uppercase code input
   var ci=$('#codeIn'); if(ci) ci.addEventListener('input', function(){ this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,4); });
   // if a controller is already connected at load (common on Xbox), enable controller nav now
